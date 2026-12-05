@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Súgó">
+<meta name="theme-color" content="#000000">
+<title>Hangsúgó</title>
+<style>
+/* VOICE: stúdióeszköz, csendes, semmi dísz
+   IDEA: a kamera előtti súgóüveg: fekete mező, egy sárga olvasóvonal
+   PICTURE: maga a gördülő szöveg
+   COLOUR/TYPE: fekete, törtfehér betű, egy sárga jelölő; rendszer-sans, nagy méret
+   LAYOUT: teljes képernyős színpad, elrejthető vezérlősáv */
+:root{--bg:#000;--ink:#f3f0e8;--dim:rgba(243,240,232,.28);--acc:#ffd23f;--ui:#14161a;--ui2:#22252b;--line:#353941;--mut:#9aa0a8;
+--fs:64px;--lh:1.35;--w:80%;--mk:33%}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--ui2);border-radius:12px;cursor:pointer;touch-action:manipulation;white-space:nowrap}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);color:#111;border-color:var(--acc);font-weight:650}
+button.on{background:var(--ink);color:#111;border-color:var(--ink)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#edit{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:#0b0c0e}
+.top{display:flex;align-items:center;gap:10px;padding:14px max(16px,3vw);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.top h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.top .sp{flex:1}
+#txt{flex:1;width:100%;resize:none;border:0;background:transparent;padding:24px max(16px,5vw);font-size:20px;line-height:1.6;outline:none;color:var(--ink)}
+#txt::placeholder{color:#5c6169}
+.foot{display:flex;align-items:center;gap:10px;padding:10px max(16px,3vw) 14px;border-top:1px solid var(--line);color:var(--mut);font-size:14px;flex-wrap:wrap}
+.foot .sp{flex:1}
+#note{font-size:14px;color:var(--mut);padding:0 max(16px,3vw) 12px}
+#note b{color:var(--ink);font-weight:600}
+</style>
+<section id="edit">
+  <div class="top">
+    <h1>Hangsúgó</h1><span class="sp"></span>
+    <button id="pasteBtn">Beillesztés</button>
+    <button id="go" class="pri">Indítás</button>
+  </div>
+  <textarea id="txt" spellcheck="false" placeholder="Illeszd be ide a felolvasandó szöveget. A súgó a hangod alapján halad: amit kimondasz, azt követi, ha megállsz, megáll."></textarea>
+  <div id="note"></div>
+  <div class="foot"><span id="cnt">0 szó</span><span class="sp"></span><button id="clearBtn">Szöveg törlése</button></div>
+</section>
+
+<style>
+#read{position:fixed;inset:0;background:#000}
+#stage{position:absolute;inset:0;transform-origin:50% 50%}
+#scroller{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;touch-action:pan-y}
+#scroller::-webkit-scrollbar{display:none}
+#content{position:relative;width:var(--w);max-width:100%;margin:0 auto;font-size:var(--fs);line-height:var(--lh);font-weight:600;letter-spacing:.005em;padding-top:calc(var(--mk) * 1vh);padding-bottom:85vh;overflow-wrap:break-word;-webkit-user-select:none;user-select:none}
+#content.left{text-align:left}#content.center{text-align:center}
+#content p{margin:0 0 .6em}
+#content span{transition:color .25s}
+#content span.r{color:var(--dim)}
+#content span.c{color:var(--acc)}
+#marker{position:absolute;left:0;right:0;top:calc(var(--mk) * 1vh);height:0;pointer-events:none}
+#marker::before,#marker::after{content:"";position:absolute;top:calc(var(--fs) * var(--lh) * .5 - 14px);border:14px solid transparent}
+#marker::before{left:6px;border-left:20px solid var(--acc)}
+#marker::after{right:6px;border-right:20px solid var(--acc)}
+#marker.off::before,#marker.off::after{display:none}
+#bar{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left));background:rgba(16,17,20,.94);border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);transition:transform .25s,opacity .25s;z-index:5}
+#bar.hide{transform:translateY(-105%);opacity:0;pointer-events:none}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row .sp{flex:1}
+#status{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);padding:0 6px}
+#status i{width:10px;height:10px;border-radius:50%;background:#555;flex:none}
+#status.live i{background:#3ddc6b;box-shadow:0 0 0 4px rgba(61,220,107,.2)}
+#status.err i{background:#ff5a4f}
+#opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 22px;padding:14px 4px 4px}
+#opts label{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center;font-size:14px;color:var(--mut)}
+#opts label output{justify-self:end;color:var(--ink);font-variant-numeric:tabular-nums}
+#opts label input[type=range]{grid-column:1/-1;width:100%;height:32px;accent-color:var(--acc)}
+#opts .tg{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#opts select{min-height:44px;background:var(--ui2);border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px}
+#heard{position:absolute;left:0;right:0;bottom:0;padding:8px 16px calc(env(safe-area-inset-bottom) + 8px);font-size:15px;color:#8b9098;background:rgba(0,0,0,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;z-index:4}
+#heard span{direction:ltr;unicode-bidi:embed}
+#tip{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 56px);transform:translateX(-50%);background:var(--ui2);border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center;z-index:6;opacity:0;transition:opacity .3s;pointer-events:none}
+#tip.show{opacity:1}
+</style>
+<section id="read" hidden>
+  <div id="stage">
+    <div id="scroller"><div id="content" class="left"></div></div>
+    <div id="marker"></div>
+  </div>
+  <div id="bar">
+    <div class="row">
+      <button id="back">‹ Szöveg</button>
+      <button id="mic" class="pri">Hang indítása</button>
+      <button id="play">Kézi görgetés</button>
+      <button id="restart">Elejére</button>
+      <span id="status"><i></i><span id="stxt">Hang kikapcsolva</span></span>
+      <span class="sp"></span>
+      <button id="fs">Teljes képernyő</button>
+      <button id="hideBar">Elrejtés</button>
+    </div>
+    <div id="opts">
+      <label>Betűméret <output id="o-fs"></output><input id="s-fs" type="range" min="24" max="160" step="2"></label>
+      <label>Szövegszélesség <output id="o-w"></output><input id="s-w" type="range" min="30" max="100" step="1"></label>
+      <label>Sortávolság <output id="o-lh"></output><input id="s-lh" type="range" min="1.05" max="2" step="0.05"></label>
+      <label>Olvasóvonal helye <output id="o-mk"></output><input id="s-mk" type="range" min="10" max="60" step="1"></label>
+      <label>Kézi görgetés sebessége <output id="o-sp"></output><input id="s-sp" type="range" min="5" max="250" step="5"></label>
+      <div class="tg">
+        <button id="mx">Tükrözés ↔</button>
+        <button id="my">Fejjel lefelé ↕</button>
+        <button id="al">Igazítás: balra</button>
+      </div>
+      <div class="tg">
+        <select id="lang" aria-label="Nyelv">
+          <option value="hu-HU">Magyar</option><option value="en-US">Angol</option><option value="de-DE">Német</option>
+        </select>
+        <button id="hv">Hallott szöveg</button>
+        <button id="mkb">Nyilak</button>
+      </div>
+    </div>
+  </div>
+  <div id="heard" hidden><span></span></div>
+  <div id="tip"></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('sugo.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('sugo.'+k,JSON.stringify(v))}catch(e){}}};
+const S=Object.assign({fs:64,w:80,lh:1.35,mk:33,sp:40,mx:false,my:false,al:'left',lang:'hu-HU',hv:true,mkb:true},store.get('set',{}));
+let listening=false;
+const root=document.documentElement,txt=$('txt'),content=$('content'),scroller=$('scroller'),stage=$('stage'),bar=$('bar');
+
+/* ---------- szerkesztő ---------- */
+txt.value=store.get('text','');
+const count=()=>{const n=(txt.value.match(/\S+/g)||[]).length;$('cnt').textContent=n+' szó · kb. '+Math.max(1,Math.round(n/130))+' perc';};
+count();
+txt.addEventListener('input',()=>{count();store.set('text',txt.value)});
+$('clearBtn').onclick=()=>{if(!txt.value)return;if($('clearBtn').dataset.sure){txt.value='';store.set('text','');count();delete $('clearBtn').dataset.sure;$('clearBtn').textContent='Szöveg törlése'}else{$('clearBtn').dataset.sure=1;$('clearBtn').textContent='Biztosan törlöd?';setTimeout(()=>{delete $('clearBtn').dataset.sure;$('clearBtn').textContent='Szöveg törlése'},3000)}};
+$('pasteBtn').onclick=async()=>{try{const t=await navigator.clipboard.readText();if(t){txt.value=t;store.set('text',t);count()}}catch(e){txt.focus();tip('Nyomd meg hosszan a szövegmezőt, és válaszd a Beillesztést.')}};
+
+/* ---------- szöveg felbontása ---------- */
+let W=[],EL=[],pos=0;
+const norm=w=>w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
+function build(){
+  content.textContent='';W=[];EL=[];
+  const paras=txt.value.replace(/\r/g,'').split(/\n\s*\n/);
+  for(const p of paras){
+    if(!p.trim())continue;
+    const P=document.createElement('p');
+    p.trim().split(/\s+/).forEach((tok,k)=>{
+      if(k)P.appendChild(document.createTextNode(' '));
+      const s=document.createElement('span');s.textContent=tok;s.dataset.i=W.length;
+      W.push(norm(tok));EL.push(s);P.appendChild(s);
+    });
+    content.appendChild(P);
+  }
+  pos=0;paint(0,true);
+}
+let painted=0;
+function paint(p,all){
+  const a=all?0:Math.min(painted,p)-2,b=all?EL.length:Math.max(painted,p)+2;
+  for(let i=Math.max(0,a);i<Math.min(EL.length,b);i++){EL[i].className=i<p?'r':(i===p?'c':'')}
+  painted=p;
+}
+
+/* ---------- beállítások ---------- */
+function apply(){
+  root.style.setProperty('--fs',S.fs+'px');root.style.setProperty('--w',S.w+'%');
+  root.style.setProperty('--lh',S.lh);root.style.setProperty('--mk',S.mk);
+  $('o-fs').textContent=S.fs+' px';$('o-w').textContent=S.w+'%';$('o-lh').textContent=(+S.lh).toFixed(2);$('o-mk').textContent=S.mk+'%';$('o-sp').textContent=S.sp;
+  stage.style.transform=`scale(${S.mx?-1:1},${S.my?-1:1})`;
+  $('mx').classList.toggle('on',S.mx);$('my').classList.toggle('on',S.my);
+  $('al').textContent='Igazítás: '+(S.al==='left'?'balra':'középre');content.className=S.al;
+  $('lang').value=S.lang;$('hv').classList.toggle('on',S.hv);$('mkb').classList.toggle('on',S.mkb);
+  $('marker').classList.toggle('off',!S.mkb);
+  $('heard').hidden=!(S.hv&&listening);
+  store.set('set',S);
+}
+[['fs','s-fs'],['w','s-w'],['lh','s-lh'],['mk','s-mk'],['sp','s-sp']].forEach(([k,id])=>{const el=$(id);el.value=S[k];el.addEventListener('input',()=>{S[k]=+el.value;apply();relock()})});
+$('mx').onclick=()=>{S.mx=!S.mx;apply()};$('my').onclick=()=>{S.my=!S.my;apply()};
+$('al').onclick=()=>{S.al=S.al==='left'?'center':'left';apply();relock()};
+$('hv').onclick=()=>{S.hv=!S.hv;apply()};$('mkb').onclick=()=>{S.mkb=!S.mkb;apply()};
+$('lang').onchange=()=>{S.lang=$('lang').value;apply();if(listening){stopVoice();tip('Nyelv átállítva. Indítsd újra a hangot.')}};
+apply();
+
+/* ---------- nézetváltás ---------- */
+$('go').onclick=()=>{
+  if(!txt.value.trim()){txt.focus();return}
+  store.set('text',txt.value);build();
+  $('edit').hidden=true;$('read').hidden=false;
+  scroller.scrollTop=0;targetY=0;showBar(true);wake(true);
+};
+$('back').onclick=()=>{stopVoice();setPlay(false);wake(false);$('read').hidden=true;$('edit').hidden=false};
+$('restart').onclick=()=>{setPos(0);relock();resetHeard()};
+$('fs').onclick=()=>{const d=document,e=d.documentElement;try{if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}else{const r=(e.requestFullscreen||e.webkitRequestFullscreen);r?r.call(e):tip('Itt nincs teljes képernyő. iPaden: Megosztás › Főképernyőhöz adás.')}}catch(x){tip('Itt nincs teljes képernyő. iPaden: Megosztás › Főképernyőhöz adás.')}};
+$('hideBar').onclick=()=>showBar(false);
+function showBar(v){bar.classList.toggle('hide',!v)}
+let tipT;function tip(m){const t=$('tip');t.textContent=m;t.classList.add('show');clearTimeout(tipT);tipT=setTimeout(()=>t.classList.remove('show'),3500)}
+
+/* ---------- képernyő ébren tartása ---------- */
+let lock=null;
+async function wake(on){try{if(on&&'wakeLock' in navigator){lock=await navigator.wakeLock.request('screen')}else if(lock){await lock.release();lock=null}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('read').hidden)wake(true)});
+
+/* ---------- görgetés ---------- */
+let targetY=0,hold=0,playing=false,last=performance.now();
+const markerPx=()=>innerHeight*S.mk/100;
+function setPos(p){pos=Math.max(0,Math.min(EL.length,p));paint(pos);relock()}
+function relock(){const el=EL[Math.min(pos,EL.length-1)];if(el)targetY=el.offsetTop-markerPx()}
+function frame(t){
+  const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(!$('read').hidden){
+    if(playing){scroller.scrollTop+=S.sp*dt*(S.fs/48);syncFromScroll()}
+    else if(t>hold){const c=scroller.scrollTop,d=targetY-c;if(Math.abs(d)>.6)scroller.scrollTop=c+d*Math.min(1,dt*5)}
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+function wordAtMarker(){
+  const y=scroller.scrollTop+markerPx()+S.fs*S.lh*.5;let lo=0,hi=EL.length-1,best=0;
+  while(lo<=hi){const m=(lo+hi)>>1;if(EL[m].offsetTop<=y){best=m;lo=m+1}else hi=m-1}
+  let i=best;const top=EL[best]?EL[best].offsetTop:0;while(i>0&&EL[i-1].offsetTop===top)i--;return i;
+}
+function syncFromScroll(){const i=wordAtMarker();if(i!==pos){pos=i;paint(pos)}targetY=scroller.scrollTop}
+const userScroll=()=>{hold=performance.now()+1200};
+scroller.addEventListener('touchstart',userScroll,{passive:true});
+scroller.addEventListener('touchmove',userScroll,{passive:true});
+scroller.addEventListener('wheel',userScroll,{passive:true});
+let st;scroller.addEventListener('scroll',()=>{if(performance.now()<hold){clearTimeout(st);st=setTimeout(()=>{syncFromScroll();hold=0},250)}},{passive:true});
+function setPlay(v){playing=v;$('play').classList.toggle('on',v);$('play').textContent=v?'Görgetés leállítása':'Kézi görgetés';if(v&&listening)stopVoice()}
+$('play').onclick=()=>setPlay(!playing);
+
+/* koppintás: sáv ki/be; dupla koppintás egy szóra: onnan folytatja */
+let lastTap=0,lastX=0,lastY=0,tapT;
+scroller.addEventListener('click',e=>{
+  const now=performance.now();
+  if(now-lastTap<350&&Math.abs(e.clientX-lastX)<40&&Math.abs(e.clientY-lastY)<40){
+    clearTimeout(tapT);lastTap=0;const s=e.target.closest('span[data-i]');
+    if(s){setPos(+s.dataset.i);resetHeard();tip('Innen folytatom.')}return;
+  }
+  lastTap=now;lastX=e.clientX;lastY=e.clientY;
+  tapT=setTimeout(()=>showBar(bar.classList.contains('hide')),360);
+});
+document.addEventListener('keydown',e=>{
+  if($('read').hidden)return;
+  if(e.key===' '){e.preventDefault();setPlay(!playing)}
+  else if(e.key==='ArrowDown'){setPos(pos+8)}else if(e.key==='ArrowUp'){setPos(pos-8)}
+  else if(e.key==='Escape'){showBar(bar.classList.contains('hide'))}
+});
+addEventListener('resize',()=>relock());
+
+/* ---------- hangkövetés: illesztés ---------- */
+function lev(a,b){const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,i)=>i);for(let i=1;i<=m;i++){let q=[i];for(let j=1;j<=n;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}return p[n]}
+const cache=new Map();
+function sim(a,b){
+  if(a===b)return 1;if(!a||!b)return 0;
+  const k=a+'|'+b;if(cache.has(k))return cache.get(k);
+  let r=0;const la=a.length,lb=b.length,mn=Math.min(la,lb),mx=Math.max(la,lb);
+  if(mn>=4&&(a.startsWith(b)||b.startsWith(a)))r=.8;
+  else if(mx-mn<=Math.max(2,mx*.5))r=1-lev(a,b)/mx;
+  if(cache.size>20000)cache.clear();cache.set(k,r);return r;
+}
+const wt=w=>w.length<=2?.35:w.length<=3?.7:1;
+function align(s,j){
+  const m=s.length,L=Math.min(j+1,m+3),t0=j-L+1;
+  let prev=new Array(L+1).fill(0);
+  for(let a=1;a<=m;a++){
+    const cur=[0];
+    for(let b=1;b<=L;b++){
+      const w=W[t0+b-1],sm=sim(s[a-1],w),mt=sm>=.62?sm*Math.max(wt(w),wt(s[a-1])):-.5;
+      cur[b]=Math.max(0,prev[b-1]+mt,prev[b]-.35,cur[b-1]-.35);
+    }
+    prev=cur;
+  }
+  return prev[L];
+}
+let lastGlobal=0;
+function locate(tail){
+  if(!tail.length||!W.length)return;
+  const lo=Math.max(0,pos-6),hi=Math.min(W.length-1,pos+45);
+  let best=-1,bs=0;
+  for(let j=lo;j<=hi;j++){
+    const raw=align(tail,j);if(raw<=0)continue;
+    const ahead=j+1-pos;
+    let sc=raw-(ahead>0?.025*ahead:.12*-ahead);
+    if(ahead<0&&raw<3)continue;
+    if(ahead>14&&raw<2.8)continue;
+    if(sc>bs){bs=sc;best=j}
+  }
+  if(best>=0&&bs>=1.55){if(best+1!==pos){pos=best+1;paint(pos);relock()}miss=0;return}
+  miss++;
+  const now=performance.now();
+  if(tail.length>=6&&miss>3&&now-lastGlobal>1200){
+    lastGlobal=now;let g=-1,gs=0;
+    for(let j=0;j<W.length;j++){if(j>=lo&&j<=hi)continue;const r=align(tail,j);if(r>gs){gs=r;g=j}}
+    if(g>=0&&gs>=4.2){pos=g+1;paint(pos);relock();miss=0}
+  }
+}
+let miss=0;
+function feed(text){
+  const words=text.split(/\s+/).map(norm).filter(Boolean);
+  const h=$('heard').firstChild;h.textContent=text.slice(-160);
+  if(words.length)locate(words.slice(-8));
+}
+let base='';function resetHeard(){base='';sessionText='';miss=0}
+
+/* ---------- hangkövetés: felismerés ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,sessionText='',restartT,cd=null,cdFinal='';
+function status(t,cls){$('stxt').textContent=t;$('status').className=cls||''}
+function micUI(){$('mic').textContent=listening?'Hang leállítása':'Hang indítása';$('mic').classList.toggle('pri',!listening);$('mic').classList.toggle('on',listening);apply()}
+
+(async()=>{try{if(window.claude&&claude.use){cd=await claude.use('dictation');if(cd){
+  cd.onPartial(({text})=>{if(listening)feed(cdFinal+' '+text)});
+  cd.onFinal(({text})=>{cdFinal=(cdFinal+text).slice(-600);if(listening)feed(cdFinal)});
+  cd.onState(({state,reason})=>{if(state==='listening')status('Figyelek…','live');
+    if(state==='idle'&&listening){listening=false;micUI();status(reason==='not_granted'?'Nincs engedély a mikrofonhoz':'Hang kikapcsolva',reason==='not_granted'?'err':'')}});
+}}}catch(e){cd=null}})();
+
+function makeRec(){
+  const r=new SR();r.lang=S.lang;r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+  r.onstart=()=>status('Figyelek…','live');
+  r.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';sessionText=t;feed((base+' '+t).slice(-600))};
+  r.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;micUI();status('Nincs engedély a mikrofonhoz','err');tip(location.protocol==='https:'?'Engedélyezd a mikrofont és a beszédfelismerést a böngésző beállításaiban.':'A mikrofon csak https címen működik.')}
+    else if(e.error==='network'){status('Nincs net a felismeréshez','err')}
+    else if(e.error==='language-not-supported'){listening=false;micUI();status('Ez a nyelv itt nem elérhető','err')}
+  };
+  r.onend=()=>{base=(base+' '+sessionText).slice(-300);sessionText='';
+    if(listening){clearTimeout(restartT);restartT=setTimeout(()=>{if(!listening)return;try{rec=makeRec();rec.start()}catch(x){}},150)}else status('Hang kikapcsolva')};
+  return r;
+}
+function startVoice(){
+  if(playing)setPlay(false);resetHeard();
+  if(cd){listening=true;micUI();cdFinal='';status('Indul…');cd.start({language:S.lang.slice(0,2)}).catch(err=>{listening=false;micUI();status(err&&err.code==='not_granted'?'Nincs engedély a mikrofonhoz':'A hang itt nem indul el','err')});return}
+  if(!SR){status('Ez a böngésző nem tud beszédet felismerni','err');tip('iPaden Safariban nyisd meg, Macen Chrome-ban vagy Safariban.');return}
+  listening=true;micUI();status('Indul…');
+  try{rec=makeRec();rec.start()}catch(e){listening=false;micUI();status('A hang nem indult el','err')}
+  setTimeout(()=>{if(listening)showBar(false)},1500);
+}
+function stopVoice(){
+  if(!listening)return;listening=false;clearTimeout(restartT);micUI();
+  if(cd&&cd.active&&cd.active()){cd.stop().catch(()=>{})}
+  try{rec&&rec.stop()}catch(e){}
+  status('Hang kikapcsolva');
+}
+$('mic').onclick=()=>listening?stopVoice():startVoice();
+
+/* figyelmeztetés a szerkesztőben */
+if(!SR)$('note').innerHTML='<b>Ez a böngésző nem tud beszédet felismerni.</b> iPaden Safariban nyisd meg. Kézi görgetéssel itt is használható.';
+}
+</script>
+</body>
+</html>
