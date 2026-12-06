@@ -85,6 +85,9 @@ button.on{background:var(--ink);color:#111;border-color:var(--ink)}
 #opts select{min-height:44px;background:var(--ui2);border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px}
 #heard{position:absolute;left:0;right:0;bottom:0;padding:8px 16px calc(env(safe-area-inset-bottom) + 8px);font-size:15px;color:#8b9098;background:rgba(0,0,0,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;z-index:4}
 #heard span{direction:ltr;unicode-bidi:embed}
+#top{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:calc(env(safe-area-inset-bottom) + 50px);width:56px;height:56px;padding:0;border-radius:50%;background:rgba(34,37,43,.55);border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;z-index:5}
+#top svg{width:26px;height:26px;stroke:var(--ink);fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#top:active{background:var(--acc)}
 #tip{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 56px);transform:translateX(-50%);background:var(--ui2);border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center;z-index:6;opacity:0;transition:opacity .3s;pointer-events:none}
 #tip.show{opacity:1}
 </style>
@@ -125,6 +128,7 @@ button.on{background:var(--ink);color:#111;border-color:var(--ink)}
     </div>
   </div>
   <div id="heard" hidden><span></span></div>
+  <button id="top" aria-label="Vissza a szöveg elejére" title="Vissza az elejére"><svg viewBox="0 0 24 24"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg></button>
   <div id="tip"></div>
 </section>
 
@@ -197,7 +201,8 @@ $('go').onclick=()=>{
   scroller.scrollTop=0;targetY=0;showBar(true);wake(true);
 };
 $('back').onclick=()=>{stopVoice();setPlay(false);wake(false);$('read').hidden=true;$('edit').hidden=false};
-$('restart').onclick=()=>{setPos(0);relock();resetHeard()};
+function toStart(){setPlay(false);setPos(0);resetHeard();hold=0;tip('Vissza az elejére.')}
+$('restart').onclick=toStart;$('top').onclick=e=>{e.stopPropagation();toStart()};
 $('fs').onclick=()=>{const d=document,e=d.documentElement;try{if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}else{const r=(e.requestFullscreen||e.webkitRequestFullscreen);r?r.call(e):tip('Itt nincs teljes képernyő. iPaden: Megosztás › Főképernyőhöz adás.')}}catch(x){tip('Itt nincs teljes képernyő. iPaden: Megosztás › Főképernyőhöz adás.')}};
 $('hideBar').onclick=()=>showBar(false);
 function showBar(v){bar.classList.toggle('hide',!v)}
@@ -251,6 +256,7 @@ document.addEventListener('keydown',e=>{
   if($('read').hidden)return;
   if(e.key===' '){e.preventDefault();setPlay(!playing)}
   else if(e.key==='ArrowDown'){setPos(pos+8)}else if(e.key==='ArrowUp'){setPos(pos-8)}
+  else if(e.key==='Home'){toStart()}
   else if(e.key==='Escape'){showBar(bar.classList.contains('hide'))}
 });
 addEventListener('resize',()=>relock());
@@ -308,7 +314,7 @@ function feed(text){
   const h=$('heard').firstChild;h.textContent=text.slice(-160);
   if(words.length)locate(words.slice(-8));
 }
-let base='';function resetHeard(){base='';sessionText='';miss=0}
+let base='',skip=0,lastLen=0;function resetHeard(){base='';sessionText='';miss=0;skip=lastLen;cdFinal=''}
 
 /* ---------- hangkövetés: felismerés ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -326,13 +332,13 @@ function micUI(){$('mic').textContent=listening?'Hang leállítása':'Hang indí
 function makeRec(){
   const r=new SR();r.lang=S.lang;r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
   r.onstart=()=>status('Figyelek…','live');
-  r.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';sessionText=t;feed((base+' '+t).slice(-600))};
+  r.onresult=e=>{lastLen=e.results.length;let t='';for(let i=skip;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';sessionText=t;feed((base+' '+t).slice(-600))};
   r.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;micUI();status('Nincs engedély a mikrofonhoz','err');tip(location.protocol==='https:'?'Engedélyezd a mikrofont és a beszédfelismerést a böngésző beállításaiban.':'A mikrofon csak https címen működik.')}
     else if(e.error==='network'){status('Nincs net a felismeréshez','err')}
     else if(e.error==='language-not-supported'){listening=false;micUI();status('Ez a nyelv itt nem elérhető','err')}
   };
-  r.onend=()=>{base=(base+' '+sessionText).slice(-300);sessionText='';
+  r.onend=()=>{skip=0;lastLen=0;base=(base+' '+sessionText).slice(-300);sessionText='';
     if(listening){clearTimeout(restartT);restartT=setTimeout(()=>{if(!listening)return;try{rec=makeRec();rec.start()}catch(x){}},150)}else status('Hang kikapcsolva')};
   return r;
 }
